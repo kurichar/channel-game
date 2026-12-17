@@ -236,7 +236,11 @@ function attempt(url,native,ms){
 }
 async function tryChannel(url,my){
   const canNative=!!vid.canPlayType("application/vnd.apple.mpegurl");
-  if(window.Hls && Hls.isSupported()){ if(await attempt(url,false,11000)) return true; if(my!==token) return false; }
+  const canHls=window.Hls && Hls.isSupported();
+  // iPhone/iPad/Safari: the built-in player is the reliable one, so use it first
+  const apple=canNative && (!window.MediaSource || /^((?!chrome|android).)*safari/i.test(navigator.userAgent));
+  if(apple){ if(await attempt(url,true,10000)) return true; if(my!==token) return false; return canHls ? await attempt(url,false,8000) : false; }
+  if(canHls){ if(await attempt(url,false,11000)) return true; if(my!==token) return false; }
   if(canNative) return await attempt(url,true,9000);
   return false;
 }
