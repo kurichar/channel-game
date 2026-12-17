@@ -3,6 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Channel Game">
 <title>Where's That Channel?</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
@@ -67,6 +71,7 @@ button:disabled{opacity:.4}
   <h1>Where's That Channel?</h1>
   <p>A live TV channel from somewhere in the world starts playing. Drop a pin on the globe where you think it is broadcast from. Closer pin, more points. 5 rounds.</p>
   <button id="start">Start</button>
+  <p id="ioshint" style="display:none;font-size:14px">iPhone: for full screen, tap Share, then "Add to Home Screen", and open the game from the new icon.</p>
 </div>
 <div class="ov" id="endov" style="display:none">
   <h1>Final score</h1>
@@ -280,7 +285,7 @@ $("same").onclick=()=>{ if(phase==="guess") loadChannel(true); };
 const root=document.documentElement, fsOn=()=>document.fullscreenElement||document.webkitFullscreenElement;
 const fsReq=root.requestFullscreen||root.webkitRequestFullscreen, fsExit=document.exitFullscreen||document.webkitExitFullscreen;
 function goFull(){ try{ const p=fsReq.call(root); if(p&&p.catch) p.catch(()=>{}); }catch(_){ } }
-if(!fsReq) $("fs").style.display="none";   // iPhone Safari has no page full screen
+if(!fsReq){ $("fs").style.display="none"; if(!navigator.standalone) $("ioshint").style.display="block"; }   // iPhone Safari has no page full screen
 $("fs").onclick=()=>{ if(fsOn()) fsExit.call(document); else goFull(); };
 ["fullscreenchange","webkitfullscreenchange"].forEach(ev=>document.addEventListener(ev,()=>{ $("fs").textContent=fsOn()?"Exit full screen":"Full screen"; setTimeout(resize,100); }));
 $("start").addEventListener("click",()=>{ if(fsReq&&matchMedia("(pointer:coarse)").matches) goFull(); });
