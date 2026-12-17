@@ -16,6 +16,8 @@ html,body{height:100%;background:#0a0f1c;color:#eef2f8;font-family:system-ui,-ap
 video{width:100%;height:100%;object-fit:contain;background:#000;display:block}
 #status{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:16px;font-size:18px;background:rgba(0,0,0,.75)}
 #unmute{position:absolute;left:10px;bottom:10px;display:none}
+#vfs{position:absolute;right:10px;top:10px;display:none;z-index:2}
+#vidwrap.big{position:fixed;inset:0;z-index:4;width:100%;height:100%;max-height:none;aspect-ratio:auto}
 #side{flex:1;display:flex;flex-direction:column;min-height:0}
 #top{display:flex;justify-content:space-between;align-items:center;padding:6px 14px;font-size:16px;font-weight:600;background:#111a2e}
 #fs{flex:0 0 auto;font-size:13px;padding:7px 12px}
@@ -50,6 +52,7 @@ button:disabled{opacity:.4}
     <video id="vid" playsinline autoplay></video>
     <div id="status">Finding a channel…</div>
     <button id="unmute" class="alt">Tap for sound</button>
+    <button id="vfs" class="alt">Video full screen</button>
   </div>
   <div id="side">
     <div id="top"><span id="round">Round 1/5</span><button class="alt" id="fs">Full screen</button><span id="score">0 pts</span></div>
@@ -272,7 +275,7 @@ function guess(){
   flyTo(d3.geoCentroid(cur.feat),Math.max(1.6,Math.min(zoom,4)));
 }
 function endGame(){
-  token++; stopVideo(); phase="idle";
+  token++; stopVideo(); phase="idle"; setBig(false);
   $("big").textContent=fmt(total)+" / "+fmt(ROUNDS*MAXPTS); $("list").innerHTML=log.join("<br>"); $("endov").style.display="flex";
 }
 function startGame(){
@@ -288,6 +291,13 @@ function goFull(){ try{ const p=fsReq.call(root); if(p&&p.catch) p.catch(()=>{})
 if(!fsReq){ $("fs").style.display="none"; if(!navigator.standalone) $("ioshint").style.display="block"; }   // iPhone Safari has no page full screen
 $("fs").onclick=()=>{ if(fsOn()) fsExit.call(document); else goFull(); };
 ["fullscreenchange","webkitfullscreenchange"].forEach(ev=>document.addEventListener(ev,()=>{ $("fs").textContent=fsOn()?"Exit full screen":"Full screen"; setTimeout(resize,100); }));
+// tap the video to show its full screen button for a few seconds
+const vw=$("vidwrap"), vfs=$("vfs"); let vfsT=0;
+function setBig(on){ vw.classList.toggle("big",on); vfs.textContent=on?"Exit video full screen":"Video full screen"; if(on&&fsReq&&!fsOn()) goFull(); setTimeout(resize,100); }
+vw.addEventListener("click",e=>{ if(e.target.closest("button")) return; vfs.style.display="block"; clearTimeout(vfsT); vfsT=setTimeout(()=>{vfs.style.display="none";},3500); });
+vfs.onclick=()=>{ vfs.style.display="none";
+  if(!fsReq&&vid.webkitEnterFullscreen&&!vw.classList.contains("big")){ try{ vid.webkitEnterFullscreen(); return; }catch(_){ } }   // iPhone: native video full screen
+  setBig(!vw.classList.contains("big")); };
 $("start").addEventListener("click",()=>{ if(fsReq&&matchMedia("(pointer:coarse)").matches) goFull(); });
 $("start").onclick=startGame; $("again").onclick=startGame;
 resize();
