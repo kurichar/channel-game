@@ -31,6 +31,15 @@ body.big #hide{display:inline-block}
 canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
 #zoom{position:absolute;right:10px;top:10px;display:flex;flex-direction:column;gap:6px}
 #zoom button{width:44px;height:44px;padding:0;font-size:24px}
+#sbtn{position:absolute;left:10px;top:10px;flex:none;font-size:14px;padding:10px 14px}
+#search{display:none;position:fixed;left:0;right:0;top:0;z-index:7;background:#111a2e;padding:8px 10px;box-shadow:0 6px 24px rgba(0,0,0,.6)}
+#search.on{display:block}
+#srow{display:flex;gap:8px}
+#q{flex:1;min-width:0;font:inherit;font-size:16px;padding:9px 12px;border-radius:8px;border:1px solid #3a4a6e;background:#0a0f1c;color:#fff;outline:none}
+#sx{flex:0 0 auto;font-size:14px;padding:9px 14px}
+#res{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;max-height:40vh;overflow:auto;font-size:14px;color:#b9c4d8}
+#res:empty{margin-top:0}
+#res button{flex:0 0 auto;font-size:14px;padding:8px 12px}
 #bar{padding:10px 14px;background:#111a2e;display:flex;flex-direction:column;gap:8px}
 #msg{font-size:16px;min-height:22px;line-height:1.35}
 #msg b{color:#ffd24a}
@@ -62,6 +71,7 @@ button:disabled{opacity:.4}
   #btns{gap:6px}
   #btns button{font-size:13px;padding:7px 10px;border-radius:8px}
   #btns button.alt{font-size:12px;padding:7px 8px}
+  #sbtn{left:6px;top:6px;font-size:12px;padding:7px 10px;border-radius:8px}
   #zoom{right:6px;top:6px;gap:4px}
   #zoom button{width:32px;height:32px;font-size:18px;border-radius:8px}
   #unmute,#vfs{font-size:12px;padding:6px 10px;border-radius:8px}
@@ -89,6 +99,7 @@ button:disabled{opacity:.4}
     <div id="top"><span id="round">Round 1/5</span><span style="display:flex;gap:6px"><button class="alt" id="fs">Full screen</button><button class="alt" id="hide">Hide globe</button></span><span id="score">0 pts</span></div>
     <div id="globewrap">
       <canvas id="cv"></canvas>
+      <button class="alt" id="sbtn">Search</button>
       <div id="zoom"><button class="alt" id="zin">+</button><button class="alt" id="zout">−</button></div>
     </div>
     <div id="bar">
@@ -102,6 +113,7 @@ button:disabled{opacity:.4}
   </div>
 </div>
 <button id="gbtn">Globe</button>
+<div id="search"><div id="srow"><input id="q" type="text" placeholder="Type a country name" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="alt" id="sx">Close</button></div><div id="res"></div></div>
 <div class="ov" id="startov">
   <h1>Where's That Channel?</h1>
   <p>A live TV channel from somewhere in the world starts playing. Drop a pin on the globe where you think it is broadcast from. Closer pin, more points. 5 rounds.</p>
@@ -168,7 +180,7 @@ const featsLo=topojson.feature(TOPO_LO,TOPO_LO.objects.countries).features;
 const colLo=TOPO_LO.objects.countries.geometries.map(g=>col[hiIdx[key(g)]]||0);
 let idleT=0;
 const order=info.map((_,i)=>i).sort((a,b)=>info[b].size-info[a].size);
-let rot=[-25,-25], zoom=1, W=0, H=0, pin=null, answer=null, near=null, queued=false;
+let rot=[-25,-25], zoom=1, W=0, H=0, pinFeat=null, pin=null, answer=null, near=null, queued=false;
 
 function resize(){
   const r=cv.getBoundingClientRect(), d=Math.min(window.devicePixelRatio||1,2);
@@ -224,7 +236,7 @@ function up(e){
   const b=pts.get(e.pointerId), single=pts.size===1; pts.delete(e.pointerId);
   if(single && moved<10 && phase==="guess" && e.type==="pointerup"){
     const c=proj.translate();
-    if(Math.hypot(b[0]-c[0],b[1]-c[1])<=proj.scale()){ pin=proj.invert(b); $("go").disabled=false; $("msg").textContent="Pin placed. Tap again to move it, or press Guess."; redraw(); }
+    if(Math.hypot(b[0]-c[0],b[1]-c[1])<=proj.scale()){ pin=proj.invert(b); pinFeat=null; $("go").disabled=false; $("msg").textContent="Pin placed. Tap again to move it, or press Guess."; redraw(); }
   }
 }
 cv.addEventListener("pointerup",up); cv.addEventListener("pointercancel",up);
@@ -300,7 +312,7 @@ async function loadChannel(same){
 }
 function newRound(){
   round++; if(round>ROUNDS) return endGame();
-  pin=null; answer=null; near=null; cur=null; hud();
+  pin=null; pinFeat=null; answer=null; near=null; cur=null; hud();
   $("go").textContent="Guess"; $("skip").style.display=""; $("same").style.display="";
   flyTo([-rot[0],-rot[1]],1); loadChannel();
 }
@@ -313,7 +325,7 @@ function nearest(f,p){
 function guess(){
   phase="reveal"; answer=cur.feat;
   let km=0, pts=MAXPTS;
-  if(d3.geoContains(cur.feat,pin)){ near=null; }
+  if(pinFeat===cur.feat || d3.geoContains(cur.feat,pin)){ near=null; }
   else { const r=nearest(cur.feat,pin); km=Math.round(r[0]); near=r[1]; pts=Math.round(MAXPTS*Math.exp(-km/2000)); }
   total+=pts; log.push(cur.country+" – "+fmt(pts)); hud();
   $("msg").innerHTML=(km===0?"Correct! ":"")+"It was <b>"+cur.country+"</b> ("+cur.name.replace(/</g,"&lt;")+")."+(km?" You were "+fmt(km)+" km away.":"")+" <b>+"+fmt(pts)+"</b>";
@@ -349,6 +361,23 @@ vfs.onclick=()=>{ vfs.style.display="none"; setBig(!isBig()); };
 // video fills the screen; the globe panel pops in and out over it
 $("gbtn").onclick=()=>{ document.body.classList.add("globe"); resize(); };
 $("hide").onclick=()=>{ document.body.classList.remove("globe"); };
+// country search: pick a name, the globe turns to it and the pin lands on it
+const plain=s=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+const ALIAS={"United States of America":"usa us america united states","United Kingdom":"uk britain england great britain scotland wales","Netherlands":"holland","United Arab Emirates":"uae emirates","Czechia":"czech republic","Dem. Rep. Congo":"democratic republic of the congo drc congo kinshasa","Congo":"republic of the congo brazzaville","Côte d'Ivoire":"ivory coast","eSwatini":"swaziland","Myanmar":"burma","S. Sudan":"south sudan","Bosnia and Herz.":"bosnia and herzegovina","Dominican Rep.":"dominican republic","Central African Rep.":"central african republic car","Eq. Guinea":"equatorial guinea","North Macedonia":"macedonia","Macedonia":"north macedonia","South Korea":"korea","North Korea":"dprk","Russia":"russian federation","Turkey":"turkiye","Timor-Leste":"east timor","Cabo Verde":"cape verde","W. Sahara":"western sahara","Solomon Is.":"solomon islands","Vatican":"holy see"};
+const names=info.map((o,i)=>({i:i,n:o.name,l:plain(o.name),a:plain(ALIAS[o.name]||"")})).sort((x,y)=>x.n.localeCompare(y.n));
+function found(s){ s=plain(s.trim()); if(!s) return [];
+  const a=names.filter(x=>x.l.startsWith(s)), b=names.filter(x=>!x.l.startsWith(s)&&(x.l.includes(s)||(" "+x.a).includes(" "+s)));
+  return a.concat(b).slice(0,10); }
+function fill(){ const s=$("q").value, a=found(s), box=$("res"); box.textContent="";
+  a.forEach(x=>{ const b=document.createElement("button"); b.className="alt"; b.textContent=x.n; b.onclick=()=>choose(x.i); box.appendChild(b); });
+  if(s.trim()&&!a.length) box.textContent="No country found."; }
+function choose(i){ const o=info[i]; $("search").classList.remove("on"); $("q").blur();
+  if(phase==="guess"){ pin=o.c; pinFeat=feats[i]; $("go").disabled=false; $("msg").textContent="Pin placed on "+o.name+". Press Guess, or tap the globe to move it."; }
+  flyTo(o.c,Math.max(1.3,Math.min(9,0.6/o.size))); }
+$("sbtn").onclick=()=>{ $("search").classList.add("on"); $("q").value=""; fill(); $("q").focus(); };
+$("sx").onclick=()=>{ $("search").classList.remove("on"); $("q").blur(); };
+$("q").oninput=fill;
+$("q").onkeydown=e=>{ if(e.key==="Enter"){ const a=found($("q").value); if(a.length) choose(a[0].i); } else if(e.key==="Escape") $("sx").onclick(); };
 $("start").addEventListener("click",()=>{ if(matchMedia("(orientation:landscape)").matches) setBig(true); });
 $("start").addEventListener("click",()=>{ if(fsReq&&matchMedia("(pointer:coarse)").matches) goFull(); });
 $("start").onclick=startGame; $("again").onclick=startGame;
