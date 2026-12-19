@@ -66,6 +66,13 @@ button:disabled{opacity:.4}
 #rcode:empty{display:none}
 #rl{font-size:17px;line-height:1.6}
 #lobnote{color:#ffd24a}
+#toast{position:fixed;left:50%;top:14px;transform:translate(-50%,-140%);z-index:5;background:#ffd24a;color:#0a0f1c;font-weight:800;font-size:18px;padding:12px 20px;border-radius:12px;box-shadow:0 6px 30px rgba(0,0,0,.6);max-width:92vw;text-align:center;opacity:0;pointer-events:none;transition:transform .25s,opacity .25s}
+#toast.on{transform:translate(-50%,0);opacity:1;animation:pop .5s 2}
+@keyframes pop{50%{transform:translate(-50%,0) scale(1.08)}}
+#vtimer{position:absolute;left:10px;top:10px;z-index:1;display:none;background:rgba(10,15,28,.82);color:#fff;font-weight:800;font-size:22px;padding:6px 12px;border-radius:10px;font-variant-numeric:tabular-nums}
+#vtimer.rush,#score.rush{color:#ff5470}
+#vtimer.rush{animation:beat 1s infinite;border:2px solid #ff5470}
+@keyframes beat{50%{transform:scale(1.12)}}
 #vote{position:fixed;inset:0;display:none;flex-direction:column;gap:12px;align-items:center;justify-content:center;text-align:center;padding:16px;font-size:18px;background:rgba(0,0,0,.82);z-index:5}
 #vote button{flex:0 0 auto;padding:10px 22px}
 #big{font-size:54px;font-weight:800;color:#ffd24a}
@@ -97,6 +104,8 @@ button:disabled{opacity:.4}
   #rcode{font-size:30px}
   #rl{font-size:14px;line-height:1.4}
   #vote{font-size:14px;gap:8px}
+  #toast{font-size:15px;padding:8px 14px;top:8px}
+  #vtimer{font-size:17px;padding:4px 9px;left:6px;top:6px}
   #vote button{font-size:13px;padding:7px 16px}
   .ov label{font-size:13px}
   .ov label small{font-size:11px}
@@ -111,6 +120,7 @@ button:disabled{opacity:.4}
   <div id="vidwrap">
     <video id="vid" playsinline autoplay></video>
     <div id="status">Finding a channel…</div>
+    <div id="vtimer"></div>
     <button id="unmute" class="alt">Tap for sound</button>
     <button id="vfs" class="alt">Video full screen</button>
   </div>
@@ -133,6 +143,7 @@ button:disabled{opacity:.4}
   </div>
 </div>
 <button id="gbtn">Globe</button>
+<div id="toast"></div>
 <div id="vote"><div id="vtext"></div><div class="row" id="vbtns"><button id="vyes">Accept</button><button id="vno" class="alt">Decline</button></div></div>
 <div id="search"><div id="srow"><input id="q" type="text" placeholder="Type a country name" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="alt" id="sx">Close</button></div><div id="res"></div></div>
 <div class="ov" id="startov">
@@ -350,8 +361,10 @@ const pick=a=>a[Math.floor(Math.random()*a.length)];
 const fmt=n=>n.toLocaleString("en-US");
 function hud(){ $("round").textContent="Round "+Math.min(round,ROUNDS)+"/"+ROUNDS;
   let t=""; const s=window.mpTimer?mpTimer():null;
-  if(s!==null) t=(mp.vote?"Paused ":"")+Math.floor(s/60)+":"+String(s%60).padStart(2,"0")+" · ";
-  $("score").textContent=t+fmt(total)+" pts"; }
+  const clock=s===null?"":Math.floor(s/60)+":"+String(s%60).padStart(2,"0"), rush=s!==null&&mp.rush&&!mp.vote;
+  if(s!==null) t=(mp.vote?"Paused ":"")+clock+" · ";
+  $("score").textContent=t+fmt(total)+" pts"; $("score").classList.toggle("rush",rush);
+  const vt=$("vtimer"); vt.style.display=s===null?"none":"block"; vt.textContent=(mp.vote?"Paused ":"")+clock; vt.classList.toggle("rush",rush); }
 
 async function loadChannel(same){
   const my=++token; phase="loading"; tried=0;
@@ -457,7 +470,7 @@ resize();
 // and sends the whole match state every 2 seconds. Everyone else sends their own state ("hi") back.
 const BROKERS=window.WTC_BROKERS||["wss://broker.emqx.io:8084/mqtt","wss://broker.hivemq.com:8884/mqtt"];
 const TP="wtc1/", LOBBY=TP+"lobby", myId=Math.random().toString(36).slice(2,10);
-const ROUND_MS=60000, RUSH_MS=20000, SHOW_MS=9000, VOTE_MS=20000, MAXP=8;
+const ROUND_MS=60000, RUSH_MS=20000, SHOW_MS=9000, VOTE_MS=20000, MAXP=8, LOAD_MS=25000, MAX_SWAPS=5;
 
 const net={cl:[],seen:new Set(),subs:new Set(),n:0,h:null,t0:0,
   start(){ if(this.cl.length||!window.mqtt) return; this.t0=Date.now();
@@ -477,7 +490,7 @@ const net={cl:[],seen:new Set(),subs:new Set(),n:0,h:null,t0:0,
 
 const mp={on:false,host:false,seek:false,quick:false,code:"",topic:"",name:"",players:{},state:"lobby",gm:0,n:0,k:0,
   go:false,deadline:0,frozen:0,guessed:{},ready:{},pub:null,rev:null,hv:null,vote:null,voteSeq:0,changes:0,repicks:0,rushed:false,
-  sent:false,myG:null,gseq:0,myReady:null,ask:null,askC:0,gc:0,key:"",lkey:"",shown:"",ended:-1,
+  why:"",rc:0,gs:[],rush:false,lastTick:-1,sent:false,myG:null,gseq:0,myReady:null,ask:null,askC:0,gc:0,key:"",lkey:"",shown:"",ended:-1,
   hostId:"",hostSeen:0,joined:0,created:0,lastSend:0,lastHi:0,lastSeek:0,goT:0,nextT:0};
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const clean=s=>String(s||"").replace(/\s+/g," ").trim().slice(0,16)||"Player";
@@ -487,6 +500,7 @@ const mpKey=()=>mp.gm+"/"+mp.n+"/"+mp.k;
 function genCode(){ const A="ABCDEFGHJKLMNPQRSTUVWXYZ"; let s=""; for(let i=0;i<4;i++) s+=A[Math.floor(Math.random()*A.length)]; return s; }
 function myName(){ const v=clean($("pname").value||("Player "+(10+Math.floor(Math.random()*90)))); $("pname").value=v; try{ localStorage.setItem("wtcName",v); }catch(_){ } return v; }
 function mpTimer(){ if(!mp.on||!mp.go||phase==="reveal"||phase==="idle") return null;
+  // (the same number is shown in the panel's top bar and in the chip on the video)
   return Math.max(0,Math.ceil((mp.vote?mp.frozen:mp.deadline-Date.now())/1000)); }
 function setCur(cc,ch){ cur=N[cc]?{cc:cc,name:ch[0],url:ch[1],feat:feats[N[cc][0]],country:N[cc][1]}:null; return cur; }
 function scoreOf(p,f){ if(!p||!cur) return {pin:null,km:null,pts:0};
@@ -494,6 +508,22 @@ function scoreOf(p,f){ if(!p||!cur) return {pin:null,km:null,pts:0};
   if(!(f===cur.feat||d3.geoContains(cur.feat,p))){ km=Math.round(nearest(cur.feat,p)[0]); pts=Math.round(MAXPTS*Math.exp(-km/2000)); }
   return {pin:[+p[0].toFixed(3),+p[1].toFixed(3)],km:km,pts:pts}; }
 const samePin=(a,b)=>!!a&&!!b&&Math.abs(a[0]-b[0])<0.002&&Math.abs(a[1]-b[1])<0.002;
+
+// ----- sounds and the "someone guessed" banner -----
+let actx=null;
+function audioOn(){ try{ if(!actx) actx=new (window.AudioContext||window.webkitAudioContext)(); if(actx.state==="suspended") actx.resume(); }catch(_){ } }
+function tone(freq,at,len,vol){ if(!actx) return; try{ const o=actx.createOscillator(), g=actx.createGain(), t0=actx.currentTime+at;
+  o.type="sine"; o.frequency.value=freq; g.gain.setValueAtTime(0.0001,t0); g.gain.exponentialRampToValueAtTime(vol,t0+0.015); g.gain.exponentialRampToValueAtTime(0.0001,t0+len);
+  o.connect(g); g.connect(actx.destination); o.start(t0); o.stop(t0+len+0.02); }catch(_){ } }
+function sfx(kind){ if(kind==="guess"){ tone(784,0,0.16,0.3); tone(1047,0.17,0.16,0.3); tone(1319,0.34,0.26,0.3); } else if(kind==="tick"){ tone(880,0,0.07,0.18); } else if(kind==="go"){ tone(660,0,0.12,0.2); } }
+let toastT=0;
+function toast(text){ const el=$("toast"); el.textContent=text; el.classList.remove("on"); void el.offsetWidth; el.classList.add("on"); clearTimeout(toastT); toastT=setTimeout(()=>el.classList.remove("on"),4500); }
+function seeGuessers(list){   // called with the ids of everyone who has guessed this round
+  const fresh=list.filter(id=>mp.gs.indexOf(id)<0); mp.gs=list.slice(); mp.gc=list.length; mp.rush=list.length>0;
+  const them=fresh.filter(id=>id!==myId); if(!them.length||phase==="reveal") return;
+  const nm=them.map(id=>(mp.players[id]||{}).name||"A player").join(" and ");
+  toast(nm+(them.length>1?" have guessed!":" has guessed!")+(mp.sent?"":" "+Math.round(RUSH_MS/1000)+" seconds left.")); sfx("guess");
+}
 
 // ----- screens -----
 function renderRoom(){
@@ -548,13 +578,19 @@ function onLobby(m){
 // ----- round screen, shared by host and guests -----
 function roundUI(){
   round=mp.n; pin=null; pinFeat=null; mine=null; answer=null; near=null; others=[]; cur=null;
-  Object.assign(mp,{go:false,deadline:0,sent:false,myG:null,myReady:null,vote:null,gc:0}); hideVote();
+  Object.assign(mp,{go:false,deadline:0,sent:false,myG:null,myReady:null,vote:null,gc:0,gs:[],rush:false,rc:0,lastTick:-1}); hideVote(); $("toast").classList.remove("on");
   show("startov",false); show("roomov",false); show("endov",false);
   $("go").textContent="Guess"; $("go").disabled=true; $("same").style.display="none"; $("skip").style.display="none"; show("chg",true,"block"); $("chg").disabled=true;
   if(isBig()&&mp.k===0) document.body.classList.remove("globe");   // new round: show the video; a channel swap keeps the globe as it was
   resize(); flyTo([-rot[0],-rot[1]],1); hud();
 }
 function openGuessing(){ phase="guess"; $("go").disabled=!pin; $("msg").textContent="Where is this channel from? Drop your pin and press Guess."; }
+function mpOpen(){   // the clock has started: uncover the video and allow guessing
+  if(phase==="reveal"||phase==="idle"||phase==="guess") return;
+  if(mp.myReady===true) $("status").style.display="none";
+  else { $("status").style.display="flex"; $("status").textContent="No working video on your device for this round. You can still guess."; }
+  openGuessing(); sfx("go"); hud();
+}
 function showVote(){ const V=mp.vote; if(!V) return; const me=V.by===myId;
   $("vtext").textContent=me?"You asked to change the channel. Waiting for the others to accept…":V.name+" wants to change the channel.";
   show("vbtns",!me&&V.my===null); if(!me&&V.my!==null) $("vtext").textContent=V.my?"Accepted. Waiting for the others…":"Declined.";
@@ -562,7 +598,7 @@ function showVote(){ const V=mp.vote; if(!V) return; const me=V.by===myId;
 function hideVote(){ show("vote",false); }
 function applyVote(V,left){
   if(V){ if(!mp.vote||mp.vote.id!==V.id){ mp.vote={id:V.id,by:V.by,name:V.name,my:null}; try{ vid.pause(); }catch(_){ } showVote(); } mp.frozen=left; }
-  else if(mp.vote){ mp.vote=null; hideVote(); if(phase!=="loading") startPlay(); hud(); }
+  else if(mp.vote){ mp.vote=null; hideVote(); startPlay(); hud(); }
 }
 function mpSubmit(){   // first guess, or a replacement: the newest one sent counts
   const g=scoreOf(pin,pinFeat); g.s=++mp.gseq; mp.sent=true; mp.myG=g; mine=g.pin;
@@ -596,21 +632,22 @@ function mpEnd(R){
 
 // ----- host side -----
 function snap(){
-  const S={t:"room",st:mp.state,gm:mp.gm,n:mp.n,k:mp.k,quick:mp.quick,pl:ids().map(id=>[id,mp.players[id].name,mp.players[id].total])};
-  if(mp.state==="play"&&mp.pub){ S.cc=mp.pub.cc; S.ch=mp.pub.ch; S.go=mp.go; S.gc=Object.keys(mp.guessed).length;
+  const S={t:"room",st:mp.state,gm:mp.gm,n:mp.n,k:mp.k,why:mp.why,quick:mp.quick,pl:ids().map(id=>[id,mp.players[id].name,mp.players[id].total])};
+  if(mp.state==="play"&&mp.pub){ S.cc=mp.pub.cc; S.ch=mp.pub.ch; S.go=mp.go; S.gs=Object.keys(mp.guessed); S.rc=ids().filter(id=>mp.ready[id]===true).length;
     S.left=mp.hv?(mp.hv.frozen||0):(mp.go?Math.max(0,mp.deadline-Date.now()):0);
     S.vote=mp.hv?{id:mp.hv.id,by:mp.hv.by,name:(mp.players[mp.hv.by]||{}).name||"?"}:null; }
   if(mp.state==="reveal"||mp.state==="end") S.rev=mp.rev;
   return S;
 }
 function hostSend(){ if(!mp.on||!mp.host) return; const S=snap(); mp.lastSend=Date.now(); net.pub(mp.topic,S);
-  if(S.st==="play"){ mp.gc=S.gc; applyVote(S.vote,S.left); } }
+  if(S.st==="play"){ mp.rc=S.rc; seeGuessers(S.gs); applyVote(S.vote,S.left); } }
 function hostStart(){ if(!mp.host||ids().length<2&&!mp.quick) return; mp.gm++; mp.n=0; ids().forEach(id=>{ mp.players[id].total=0; });
   if(used.size>codes.length-ROUNDS*3) used.clear(); total=0; hostRound(false); }
-async function hostRound(repick,sameCC){
+async function hostRound(repick,sameCC,why){
   clearTimeout(mp.goT); clearTimeout(mp.nextT);
   const prev=cur;
   if(repick) mp.k++; else { mp.n++; mp.k=0; mp.repicks=0; mp.changes=0; }
+  mp.why=repick?(why||""):"";
   Object.assign(mp,{state:"pick",guessed:{},ready:{},pub:null,rev:null,hv:null,rushed:false});
   roundUI(); hostSend();
   const my=++token; phase="loading"; $("status").style.display="flex"; let tried=0, got=null;
@@ -619,20 +656,21 @@ async function hostRound(repick,sameCC){
     let cc, ch;
     if(queue.length){ [cc,ch]=queue.shift(); }
     else { cc=pick(codes); let g=0; while(used.has(cc)&&g++<50) cc=pick(codes); ch=pick(POOL[cc]); }
-    tried++; $("status").textContent="Finding a channel that works… (try "+tried+")";
+    tried++; $("status").textContent=(mp.why==="fail"?"The channel did not load for everyone. Finding another one…":mp.why==="vote"?"Changing the channel…":"Finding a channel that works…")+" (try "+tried+")";
     const ok=await tryChannel(ch[1],my); if(my!==token||!mp.on) return;
     if(ok){ used.add(cc); got=[cc,ch]; }
   }
   if(!got) return;
   setCur(got[0],got[1]); mp.pub={cc:got[0],ch:[got[1][0],got[1][1]]};
-  $("status").style.display="none"; openGuessing();
+  mp.myReady=true; $("status").textContent="Channel loaded. Waiting for the other players…";   // video stays covered until everyone has it
   mp.state="play"; mp.ready[myId]=true; hostSend();
-  mp.goT=setTimeout(hostGo,16000); hostCheck();
+  mp.goT=setTimeout(()=>{ ids().forEach(id=>{ if(mp.ready[id]===undefined) mp.ready[id]=false; }); hostGo(); },LOAD_MS);   // still loading after 25 s counts as "does not play"
+  hostCheck();
 }
-function hostGo(){   // start the clock (or swap the channel if it does not play for someone)
+function hostGo(){   // start the clock only when the channel plays for every player; otherwise swap it
   if(mp.state!=="play"||mp.go||mp.hv) return; clearTimeout(mp.goT);
-  if(ids().some(id=>mp.ready[id]===false)&&mp.repicks<2&&!Object.keys(mp.guessed).length){ mp.repicks++; hostRound(true,true); return; }
-  mp.go=true; mp.deadline=Date.now()+(mp.rushed?RUSH_MS:ROUND_MS); hostSend(); hud();
+  if(ids().some(id=>mp.ready[id]!==true)&&mp.repicks<MAX_SWAPS&&!Object.keys(mp.guessed).length){ mp.repicks++; hostRound(true,true,"fail"); return; }
+  mp.go=true; mp.deadline=Date.now()+(mp.rushed?RUSH_MS:ROUND_MS); hostSend(); mpOpen();   // after 5 failed swaps the round starts anyway
 }
 function hostGuess(id,g){
   const old=mp.guessed[id]; if(old&&old.s>=g.s) return;
@@ -650,7 +688,7 @@ function hostCheck(){
   if(!mp.on||!mp.host||mp.state!=="play") return; const now=Date.now(), all=ids();
   if(mp.hv){
     if(all.some(id=>mp.hv.ans[id]===false)||now>mp.hv.until){ const fr=mp.hv.frozen; mp.hv=null; if(fr!==null) mp.deadline=now+fr; hostSend(); }
-    else if(all.every(id=>mp.hv.ans[id]===true)){ mp.hv=null; mp.changes++; hostRound(true,true); }
+    else if(all.every(id=>mp.hv.ans[id]===true)){ mp.hv=null; mp.changes++; hostRound(true,true,"vote"); }
     return;
   }
   if(!mp.go){ if(all.some(id=>mp.ready[id]===false)||all.every(id=>mp.ready[id]!==undefined)) hostGo(); return; }
@@ -685,8 +723,8 @@ async function guestLoad(cc,ch){
   const my=++token; phase="loading"; $("status").style.display="flex"; $("status").textContent="Loading the channel…";
   const ok=await tryChannel(ch[1],my); if(my!==token||!mp.on) return;
   setCur(cc,ch); mp.myReady=ok&&!!cur; sendHi();
-  if(mp.myReady) $("status").style.display="none"; else $("status").textContent="This channel does not play on your device. Asking for another one…";
-  openGuessing(); if(mp.vote){ try{ vid.pause(); }catch(_){ } }
+  $("status").textContent=mp.myReady?"Channel loaded. Waiting for the other players…":"This channel does not play on your device. Getting another one…";
+  if(mp.go) mpOpen(); if(mp.vote){ try{ vid.pause(); }catch(_){ } }
 }
 function onRoom(S){
   if(mp.hostId&&S.f!==mp.hostId) return;
@@ -696,11 +734,12 @@ function onRoom(S){
   const key=S.gm+"/"+S.n+"/"+S.k;
   if(S.st==="pick"||S.st==="play"){
     if(mp.key!==key){ mp.key=key; mp.n=S.n; mp.k=S.k; mp.lkey=""; roundUI(); token++; stopVideo(); phase="loading";
-      total=(mp.players[myId]||{}).total||0; hud(); $("status").style.display="flex"; $("status").textContent="The host is finding a channel…"; }
+      total=(mp.players[myId]||{}).total||0; hud(); $("status").style.display="flex";
+      $("status").textContent=S.why==="fail"?"The channel did not load for everyone. Finding another one…":S.why==="vote"?"Changing the channel…":"The host is finding a channel…"; }
     if(S.st==="play"&&S.cc){
       if(mp.lkey!==key){ mp.lkey=key; guestLoad(S.cc,S.ch); }
-      mp.gc=S.gc||0; applyVote(S.vote,S.left);
-      if(S.go&&!S.vote){ const d=Date.now()+S.left; if(!mp.go||Math.abs(d-mp.deadline)>1500){ mp.go=true; mp.deadline=d; hud(); } }
+      mp.rc=S.rc||0; seeGuessers(S.gs||[]); applyVote(S.vote,S.left);
+      if(S.go&&!S.vote){ const d=Date.now()+S.left; if(!mp.go||Math.abs(d-mp.deadline)>1500){ mp.go=true; mp.deadline=d; hud(); } if(mp.myReady!==null) mpOpen(); }
     }
   } else if(S.st==="reveal"||S.st==="end"){
     if(S.rev&&mp.shown!==S.gm+"/"+S.rev.n){ mp.shown=S.gm+"/"+S.rev.n; mp.n=S.rev.n; round=mp.n; show("roomov",false); show("startov",false); showReveal(S.rev); }
@@ -732,6 +771,8 @@ setInterval(()=>{
     if(mp.hostSeen&&now-mp.hostSeen>12000){ leaveMatch("Lost the connection to the host."); return; }
     if(!mp.hostSeen&&now-mp.joined>10000){ if(mp.quick){ const nm=mp.name; leaveMatch(); mp.name=nm; mp.seek=true; net.sub(LOBBY); showRoom(); } else leaveMatch("No open match with code "+mp.code+"."); return; }
   }
+  if(phase==="loading"&&!mp.go&&mp.myReady===true&&mp.state==="play") $("status").textContent="Channel loaded. Waiting for the other players… ("+mp.rc+"/"+ids().length+" ready)";
+  const secs=mpTimer(); if(secs!==null&&!mp.vote&&secs<=5&&secs>0&&secs!==mp.lastTick&&!mp.sent){ mp.lastTick=secs; sfx("tick"); }
   if(phase==="guess"||phase==="loading"){
     if(mp.go&&!mp.vote&&now>mp.deadline&&!mp.sent){ if(pin&&cur) mpSubmit(); else { mp.sent=true; mp.myG={pin:null,km:null,pts:0,s:++mp.gseq}; if(mp.host) hostGuess(myId,mp.myG); else sendHi(); } }
     if(phase==="guess"){
@@ -759,6 +800,7 @@ $("vyes").onclick=()=>{ if(!mp.vote) return; mp.vote.my=true; showVote(); if(mp.
 $("vno").onclick=()=>{ if(!mp.vote) return; mp.vote.my=false; showVote(); if(mp.host&&mp.hv){ mp.hv.ans[myId]=false; hostCheck(); } else sendHi(); };
 window.addEventListener("pagehide",()=>{ if(mp.on) net.pub(mp.topic,{t:"bye"}); });
 (()=>{ const m=location.hash.match(/^#([A-Za-z]{4})$/); if(m){ $("jcode").value=m[1].toUpperCase(); $("lobnote").textContent="You were invited to match "+m[1].toUpperCase()+". Type your name and press Join."; show("lobnote",true,"block"); } })();
+document.querySelectorAll(".starter").forEach(b=>b.addEventListener("click",audioOn));   // browsers allow sound only after a tap
 
 </script>
 </body>
