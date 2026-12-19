@@ -72,6 +72,8 @@ button:disabled{opacity:.4}
 @keyframes pop{50%{transform:translate(-50%,0) scale(1.08)}}
 #hudtl{position:fixed;left:10px;top:10px;z-index:5;display:flex;gap:8px;align-items:center}
 #pbtn{flex:none;display:none;align-items:center;gap:6px;font-size:16px;padding:6px 11px;border-radius:10px;background:rgba(10,15,28,.82);border:2px solid transparent}
+#xbtn{flex:none;display:none;font-size:14px;padding:7px 12px;border-radius:10px;background:rgba(10,15,28,.82);border:2px solid transparent}
+#xbtn.arm{background:#b3243c;color:#fff}
 #pbtn.warn{border-color:#ff5470;color:#ffb3c0}
 #pbtn svg{width:20px;height:20px;fill:currentColor}
 #plist{display:none;position:absolute;left:0;top:100%;margin-top:6px;width:min(310px,84vw);max-height:62vh;overflow:auto;background:#111a2e;border:1px solid #33415f;border-radius:12px;padding:6px 12px;font-size:14px;line-height:1.5;text-align:left;box-shadow:0 6px 30px rgba(0,0,0,.7)}
@@ -120,6 +122,7 @@ button:disabled{opacity:.4}
   #vtimer{font-size:17px;padding:4px 9px}
   #hudtl{left:6px;top:6px;gap:6px}
   #pbtn{font-size:14px;padding:4px 9px}
+  #xbtn{font-size:12px;padding:5px 9px}
   #plist{font-size:13px}
   #vote button{font-size:13px;padding:7px 16px}
   .ov label{font-size:13px}
@@ -158,7 +161,7 @@ button:disabled{opacity:.4}
 </div>
 <button id="gbtn">Globe</button>
 <div id="toast"></div>
-<div id="hudtl"><button id="pbtn" class="alt" title="Players"><svg viewBox="0 0 24 24"><circle cx="8" cy="8" r="3.6"/><path d="M1 20c0-4 3.2-6.4 7-6.4s7 2.4 7 6.4z"/><circle cx="17.2" cy="8.6" r="2.9"/><path d="M16.6 13.7c3.6-.3 6.4 1.9 6.4 5.3v1h-6.2c0-2.500-.6-4.600-1.900-6z"/></svg><span id="pcount">2</span></button><div id="vtimer"></div><div id="plist"></div></div>
+<div id="hudtl"><button id="pbtn" class="alt" title="Players"><svg viewBox="0 0 24 24"><circle cx="8" cy="8" r="3.6"/><path d="M1 20c0-4 3.2-6.4 7-6.4s7 2.4 7 6.4z"/><circle cx="17.2" cy="8.6" r="2.9"/><path d="M16.6 13.7c3.6-.3 6.4 1.9 6.4 5.3v1h-6.2c0-2.500-.6-4.600-1.900-6z"/></svg><span id="pcount">2</span></button><div id="vtimer"></div><button id="xbtn" class="alt">Exit</button><div id="plist"></div></div>
 <div id="vote"><div id="vtext"></div><div class="row" id="vbtns"><button id="vyes">Accept</button><button id="vno" class="alt">Decline</button></div></div>
 <div id="search"><div id="srow"><input id="q" type="text" placeholder="Type a country name" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="alt" id="sx">Close</button></div><div id="res"></div></div>
 <div class="ov" id="startov">
@@ -560,6 +563,7 @@ function playerRows(){ const now=Date.now();
   return (mp.view||[]).map(a=>{ const b=a.slice(); if(b[0]===mp.hostId) b[5]=Math.round((now-mp.hostSeen)/1000); return b; });
 }
 function renderPlayers(){
+  show("xbtn",phase!=="idle","block");   // Exit shows during any game, solo or match
   const on=mp.on&&phase!=="idle"; show("pbtn",on,"flex"); if(!on){ show("plist",false); return; }
   const rows=playerRows(), live=mp.state==="play"||mp.state==="pick", host=mp.host?myId:mp.hostId; let bad=false;
   const html=rows.map(a=>{ const off=a[5]>6, tags=[];
@@ -862,6 +866,12 @@ window.addEventListener("pagehide",()=>{ if(mp.on) net.pub(mp.topic,{t:"bye"}); 
 document.querySelectorAll(".starter").forEach(b=>b.addEventListener("click",audioOn));   // browsers allow sound only after a tap
 $("pbtn").onclick=()=>{ const open=$("plist").style.display==="none"; show("plist",open,"block"); renderPlayers(); };
 $("plist").onclick=()=>show("plist",false);
+// Exit: first tap asks, second tap within 3 seconds leaves
+let xT=0;
+function xReset(){ clearTimeout(xT); $("xbtn").classList.remove("arm"); $("xbtn").textContent="Exit"; }
+$("xbtn").onclick=()=>{ const b=$("xbtn");
+  if(!b.classList.contains("arm")){ b.classList.add("arm"); b.textContent=mp.on&&mp.host&&ids().length>1?"End match for everyone? Tap again":"Exit? Tap again"; xT=setTimeout(xReset,3000); return; }
+  xReset(); leaveMatch(); };
 
 </script>
 </body>
