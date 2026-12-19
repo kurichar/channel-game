@@ -15,6 +15,7 @@ html,body{height:100%;background:#0a0f1c;color:#eef2f8;font-family:system-ui,-ap
 #vidwrap{position:relative;background:#000;flex:0 0 auto;width:100%;aspect-ratio:16/9;max-height:42vh}
 video{width:100%;height:100%;object-fit:contain;background:#000;display:block}
 #status{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:16px;font-size:18px;background:rgba(0,0,0,.75)}
+#status.solid{background:#000}
 #unmute{position:absolute;left:10px;bottom:10px;display:none}
 #vfs{position:absolute;right:10px;top:10px;display:none;z-index:2}
 body.big #vidwrap{position:fixed;inset:0;z-index:3;width:100%;height:100%;max-height:none;aspect-ratio:auto}
@@ -281,6 +282,8 @@ function draw(fast){
   for(let i=0;i<F.length;i++){ ctx.beginPath(); path(F[i]); ctx.fillStyle=PAL[C[i]]; ctx.fill(); ctx.stroke(); }
   if(answer){ ctx.beginPath(); path(answer); ctx.fillStyle="#ffd24a"; ctx.fill(); ctx.strokeStyle="#fff"; ctx.lineWidth=1.5; ctx.stroke(); }
   labels();
+  for(const o of others){ if(!o.near) continue;   // each other player's distance line
+    ctx.beginPath(); path({type:"LineString",coordinates:[o.pin,o.near]}); ctx.setLineDash([6,5]); ctx.strokeStyle="#35c6ff"; ctx.lineWidth=2; ctx.stroke(); ctx.setLineDash([]); }
   if(pin&&near){ ctx.beginPath(); path({type:"LineString",coordinates:[pin,near]}); ctx.setLineDash([6,5]); ctx.strokeStyle="#fff"; ctx.lineWidth=2; ctx.stroke(); ctx.setLineDash([]); }
   const front=q=>d3.geoDistance(q,[-rot[0],-rot[1]])<Math.PI/2;
   for(const o of others){ if(!front(o.pin)) continue; const p=proj(o.pin);
@@ -339,6 +342,13 @@ function flyTo(c,z){
     rot=[r0[0]+dl*k, r0[1]+(target[1]-r0[1])*k]; zoom=z1+(z-z1)*k; draw(k<1); if(k<1) requestAnimationFrame(step); })(t0);
 }
 
+// turn and zoom the globe so every given point is in view (used at the reveal)
+function fitView(pts,maxZ){
+  let c=d3.geoCentroid({type:"MultiPoint",coordinates:pts}); if(!isFinite(c[0])||!isFinite(c[1])) c=pts[0];
+  let far=0; for(const q of pts) far=Math.max(far,d3.geoDistance(c,q));
+  const z=far>1.15?1:Math.max(1,Math.min(maxZ||4,0.72/Math.sin(Math.max(far,0.04))));
+  flyTo(c,z);
+}
 // ---------- video ----------
 const vid=$("vid"); let hls=null, token=0;
 function stopVideo(){ if(hls){try{hls.destroy();}catch(_){ } hls=null;} vid.onplaying=vid.onerror=null; vid.removeAttribute("src"); try{vid.load();}catch(_){ } }
@@ -423,7 +433,7 @@ function guess(){
   total+=pts; log.push(cur.country+" – "+fmt(pts)); hud();
   $("msg").innerHTML=(km===0?"Correct! ":"")+"It was <b>"+cur.country+"</b> ("+cur.name.replace(/</g,"&lt;")+")."+(km?" You were "+fmt(km)+" km away.":"")+" <b>+"+fmt(pts)+"</b>";
   $("go").textContent=round>=ROUNDS?"See final score":"Next channel"; $("skip").style.display="none"; $("same").style.display="none";
-  flyTo(d3.geoCentroid(cur.feat),Math.max(1.6,Math.min(zoom,4)));
+  fitView([d3.geoCentroid(cur.feat),pin].concat(near?[near]:[]),Math.max(1.4,Math.min(4,0.6/info[N[cur.cc][0]].size)));
 }
 function endGame(){
   token++; stopVideo(); phase="idle";
@@ -589,6 +599,7 @@ function leaveMatch(note){
   clearTimeout(mp.goT); clearTimeout(mp.nextT);
   Object.assign(mp,{on:false,host:false,seek:false,quick:false,code:"",topic:"",players:{},state:"lobby",n:0,k:0,go:false,deadline:0,hv:null,vote:null,
     sent:false,myG:null,myReady:null,ask:null,key:"",lkey:"",shown:"",ended:-1,hostId:"",hostSeen:0,pub:null,rev:null,guessed:{},ready:{}});
+  $("status").classList.remove("solid"); mp.held=false; vid.muted=false;
   token++; stopVideo(); phase="idle"; others=[]; mine=null; answer=null; near=null; pin=null; total=0; round=0; hud(); redraw();
   soloUI(); show("roomov",false); show("endov",false); show("startov",true); renderPlayers();
   $("lobnote").textContent=note||""; show("lobnote",!!note,"block");
@@ -616,15 +627,22 @@ function onLobby(m){
 // ----- round screen, shared by host and guests -----
 function roundUI(){
   round=mp.n; pin=null; pinFeat=null; mine=null; answer=null; near=null; others=[]; cur=null;
-  Object.assign(mp,{go:false,deadline:0,sent:false,myG:null,myReady:null,vote:null,gc:0,gs:[],rush:false,rc:0,lastTick:-1}); hideVote(); $("toast").classList.remove("on");
+  Object.assign(mp,{go:false,deadline:0,sent:false,myG:null,myReady:null,vote:null,gc:0,gs:[],rush:false,rc:0,lastTick:-1}); hideVote(); $("toast").classList.remove("on"); holdVideo(true);
   show("startov",false); show("roomov",false); show("endov",false);
   $("go").textContent="Guess"; $("go").disabled=true; $("same").style.display="none"; $("skip").style.display="none"; show("chg",true,"block"); $("chg").disabled=true;
   if(isBig()&&mp.k===0) document.body.classList.remove("globe");   // new round: show the video; a channel swap keeps the globe as it was
   resize(); flyTo([-rot[0],-rot[1]],1); hud();
 }
+function holdVideo(on){   // while waiting for the other players: video fully covered and silent
+  $("status").classList.toggle("solid",on);
+  if(on){ mp.held=true; vid.muted=true; }
+  else if(mp.held){ mp.held=false; vid.muted=false; $("unmute").style.display="none";
+    setTimeout(()=>{ if(mp.on&&vid.paused&&phase==="guess"&&!mp.vote) startPlay(); },400); }   // some phones stop the video when sound is switched on: start it again (falls back to "Tap for sound")
+}
 function openGuessing(){ phase="guess"; $("go").disabled=!pin; $("msg").textContent="Where is this channel from? Drop your pin and press Guess."; }
 function mpOpen(){   // the clock has started: uncover the video and allow guessing
   if(phase==="reveal"||phase==="idle"||phase==="guess") return;
+  holdVideo(false);
   if(mp.myReady===true) $("status").style.display="none";
   else { $("status").style.display="flex"; $("status").textContent="No working video on your device for this round. You can still guess."; }
   openGuessing(); sfx("go"); hud();
@@ -645,10 +663,10 @@ function mpSubmit(){   // first guess, or a replacement: the newest one sent cou
 }
 function showReveal(R){
   if(!cur||cur.cc!==R.cc) setCur(R.cc,[R.chn,""]);
-  token++; phase="reveal"; mp.go=false; mp.vote=null; hideVote(); $("status").style.display="none";
+  token++; phase="reveal"; mp.go=false; mp.vote=null; hideVote(); holdVideo(false); $("status").style.display="none"; $("toast").classList.remove("on");
   if(!cur) return;
   answer=cur.feat; others=[]; mine=null; near=null;
-  Object.keys(R.res).forEach(id=>{ const g=R.res[id]; if(g.pin&&id!==myId) others.push({pin:g.pin,name:R.names[id]||"?"}); });
+  Object.keys(R.res).forEach(id=>{ const g=R.res[id]; if(g.pin&&id!==myId) others.push({pin:g.pin,name:R.names[id]||"?",near:g.km>0?nearest(cur.feat,g.pin)[1]:null}); });
   const me=R.res[myId]; pin=me&&me.pin?me.pin:null; pinFeat=null; if(pin&&me.km>0) near=nearest(cur.feat,pin)[1];
   total=R.tot[myId]||0; hud();
   const rows=Object.keys(R.res).sort((a,b)=>R.res[b].pts-R.res[a].pts).map(id=>{ const g=R.res[id];
@@ -656,7 +674,9 @@ function showReveal(R){
   $("msg").innerHTML="It was <b>"+esc(cur.country)+"<\/b> ("+esc(R.chn)+"). "+rows.join(" · ");
   $("go").textContent=R.last?"Final scores next…":"Next round soon…"; $("go").disabled=true; show("chg",false);
   if(isBig()){ document.body.classList.add("globe"); resize(); }
-  flyTo(d3.geoCentroid(cur.feat),Math.max(1.6,Math.min(zoom,4)));
+  const pts=[d3.geoCentroid(cur.feat)]; if(pin){ pts.push(pin); if(near) pts.push(near); }
+  others.forEach(o=>{ pts.push(o.pin); if(o.near) pts.push(o.near); });
+  fitView(pts,Math.max(1.4,Math.min(4,0.6/info[N[cur.cc][0]].size)));   // zoom out far enough to show every player's pin
 }
 function mpEnd(R){
   token++; stopVideo(); phase="idle"; mp.go=false;
