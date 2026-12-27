@@ -268,6 +268,17 @@ const pieces=feats.map(f=>{ const g=f.geometry; if(!g) return [];
   return (g.type==="MultiPolygon"?g.coordinates:[g.coordinates]).map(poly=>{ const v=poly.flat().map(xyz), c=[0,0,0]; for(const q of v){ c[0]+=q[0]; c[1]+=q[1]; c[2]+=q[2]; }
     const n=Math.hypot(...c); let m=1; for(let k=0;k<3;k++) c[k]/=n; for(const q of v) m=Math.min(m,q[0]*c[0]+q[1]*c[1]+q[2]*c[2]); return {p:poly,c:c,r:Math.acos(Math.max(-1,m))+.01}; }); });
 const MAXZ=150, NEARZ=6;   // closest zoom; from NEARZ on the detailed map is used while moving too
+// close-up outlines: map-detail.json (Natural Earth 1:10m, public domain), fetched only when someone zooms in far. If it can't be loaded, the outlines above stay.
+// there, "a" holds the lines as text (steps from point to point) and "g" the pieces of each country: circle centre, circle size, lines of each ring
+const DETLOAD=10, DETZ=14; let det=null, detLines=null, detStep=0, detNext=0;
+function loadDetail(){ if(det||Date.now()<detNext) return; detNext=Infinity;
+  fetch("map-detail.json").then(r=>{ if(!r.ok) throw new Error(r.status); return r.json(); }).then(d=>{ detLines=d.a; detStep=d.step;
+    det=geoms.map(g=>(d.g[g.properties.name]||[]).map(o=>({c:o[0],r:o[1],l:o[2]}))); redraw(); }).catch(()=>{ detNext=Date.now()+15000; }); }
+function line(n){ const s=detLines[n<0?~n:n], out=[]; let i=0, x=0, y=0;
+  const num=()=>{ let v=0, m=1, c; do{ c=s.charCodeAt(i++)-35; v+=(c&31)*m; m*=32; }while(c&32); return v%2?-(v+1)/2:v/2; };
+  while(i<s.length){ x+=num(); y+=num(); out.push([x*detStep,y*detStep]); } return n<0?out.reverse():out; }
+// the rings of a piece as points in space, worked out the first time the piece is on screen
+const rings=o=>o.v||(o.v=(o.p||o.l.map(r=>r.flatMap((n,k)=>k?line(n).slice(1):line(n)))).map(r=>Float32Array.from(r.flatMap(xyz))));
 let idleT=0;
 const order=info.map((_,i)=>i).sort((a,b)=>info[b].size-info[a].size);
 let others=[], mine=null;   // match mode: other players' pins at the reveal, and my sent guess
@@ -279,21 +290,34 @@ function resize(){
 }
 function redraw(){ if(!queued){queued=true; requestAnimationFrame(()=>{queued=false; draw(true);});} }
 function setProj(){ proj.translate([W/2,H/2]).scale((Math.min(W,H)/2-8)*zoom).rotate([rot[0],rot[1]]); }
-function visible(i){   // the pieces of country i that are on screen
+// start the outline of country i with the pieces that are on screen; false if there are none
+function outline(i){
   const c=xyz([-rot[0],-rot[1]]), v=Math.asin(Math.min(1,Math.hypot(W,H)/2/proj.scale()));
-  return {type:"MultiPolygon",coordinates:pieces[i].filter(o=>Math.acos(Math.max(-1,Math.min(1,o.c[0]*c[0]+o.c[1]*c[1]+o.c[2]*c[2])))<=o.r+v).map(o=>o.p)}; }
+  const a=(det&&zoom>=DETZ?det:pieces)[i].filter(o=>Math.acos(Math.max(-1,Math.min(1,o.c[0]*c[0]+o.c[1]*c[1]+o.c[2]*c[2])))<=o.r+v);
+  ctx.beginPath(); if(zoom<NEARZ) path({type:"MultiPolygon",coordinates:a.map(o=>o.p)}); else a.forEach(trace); return a.length>0; }
+// close up: a quicker way than path() to draw a piece, which also leaves out runs of points that are all off the same side of the screen
+function trace(o){
+  const a=-rot[0]*Math.PI/180, b=-rot[1]*Math.PI/180, s=proj.scale(), ca=Math.cos(a), sa=Math.sin(a), cb=Math.cos(b), sb=Math.sin(b);
+  for(const r of rings(o)){ let px=0, py=0, pc=0, run=0;
+    for(let i=0;i<r.length;i+=3){ const X=r[i], Y=r[i+1], x=W/2+s*(Y*ca-X*sa), y=H/2-s*(r[i+2]*cb-sb*(X*ca+Y*sa)), c=(x<-9?1:x>W+9?2:0)|(y<-9?4:y>H+9?8:0);
+      if(!i){ ctx.moveTo(x,y); run=c; } else if(run&c) run&=c; else { if(i>3) ctx.lineTo(px,py); run=pc&c; }
+      px=x; py=y; pc=c; }
+    ctx.lineTo(px,py); ctx.closePath(); }
+}
+let mid=-1;   // the country in the middle of the view, when zoomed in
 function draw(fast){
   if(!W) return;
+  if(zoom>=DETLOAD) loadDetail();
   const lo=fast&&zoom<NEARZ;
   clearTimeout(idleT); if(lo) idleT=setTimeout(draw,140);
-  setProj();
+  setProj(); mid=-1;
   ctx.clearRect(0,0,W,H);
   ctx.beginPath(); path({type:"Sphere"}); ctx.fillStyle="#123a6b"; ctx.fill();
   ctx.beginPath(); path(grat); ctx.strokeStyle="rgba(255,255,255,.08)"; ctx.lineWidth=1; ctx.stroke();
   ctx.strokeStyle="#0d1830"; ctx.lineWidth=.7;
   if(lo) for(let i=0;i<featsLo.length;i++){ ctx.beginPath(); path(featsLo[i]); ctx.fillStyle=PAL[colLo[i]]; ctx.fill(); ctx.stroke(); }
-  else for(let i=0;i<feats.length;i++){ const g=visible(i); if(!g.coordinates.length) continue; ctx.beginPath(); path(g); ctx.fillStyle=PAL[col[i]]; ctx.fill(); ctx.stroke(); }
-  if(answer){ ctx.beginPath(); path(visible(feats.indexOf(answer))); ctx.fillStyle="#ffd24a"; ctx.fill(); ctx.strokeStyle="#fff"; ctx.lineWidth=1.5; ctx.stroke(); }
+  else for(let i=0;i<feats.length;i++){ if(!outline(i)) continue; ctx.fillStyle=PAL[col[i]]; ctx.fill(); ctx.stroke(); if(zoom>=NEARZ&&ctx.isPointInPath(cv.width/2,cv.height/2)) mid=i; }
+  if(answer){ outline(feats.indexOf(answer)); ctx.fillStyle="#ffd24a"; ctx.fill(); ctx.strokeStyle="#fff"; ctx.lineWidth=1.5; ctx.stroke(); }
   labels();
   for(const o of others){ if(!o.near) continue;   // each other player's distance line
     ctx.beginPath(); path({type:"LineString",coordinates:[o.pin,o.near]}); ctx.setLineDash([6,5]); ctx.strokeStyle="#35c6ff"; ctx.lineWidth=2; ctx.stroke(); ctx.setLineDash([]); }
@@ -320,7 +344,7 @@ function labels(){
     const w=ctx.measureText(o.name).width, tiny=w>px*1.6+20; if(tiny&&!close) continue;
     const p=proj(o.c); put(i,p[0],tiny?p[1]-px/2-12:p[1],w); }   // close up, the name of a tiny country goes above it
   // zoomed into a country whose name is off screen: write the name in the middle of the view
-  if(zoom>=NEARZ){ const i=feats.findIndex((f,i)=>!seen.has(i)&&d3.geoContains(visible(i),center)); if(i>=0) put(i,W/2,H/2,ctx.measureText(info[i].name).width); }
+  if(mid>=0&&!seen.has(mid)) put(mid,W/2,H/2,ctx.measureText(info[mid].name).width);
 }
 // turn the globe so that map point q sits at screen point at; false (and no turn) where that can't be done, near the edge or the poles
 function holdAt(q,at){
@@ -361,7 +385,8 @@ function up(e){
   const b=pts.get(e.pointerId), single=pts.size===1; pts.delete(e.pointerId);
   if(single && moved<10 && phase==="guess" && e.type==="pointerup"){
     const c=proj.translate();
-    if(Math.hypot(b[0]-c[0],b[1]-c[1])<=proj.scale()){ pin=proj.invert(b); pinFeat=null; $("go").disabled=false; $("msg").textContent="Pin placed. Tap again to move it, or press Guess."; redraw(); }
+    if(Math.hypot(b[0]-c[0],b[1]-c[1])<=proj.scale()){ pin=proj.invert(b); pinFeat=null; if(det&&zoom>=DETZ) pinFeat=feats.find((f,i)=>outline(i)&&ctx.isPointInPath(b[0]*cv.width/W,b[1]*cv.height/H))||null;   // the country the player sees under the pin counts
+      $("go").disabled=false; $("msg").textContent="Pin placed. Tap again to move it, or press Guess."; redraw(); }
   }
 }
 cv.addEventListener("pointerup",up); cv.addEventListener("pointercancel",up);
